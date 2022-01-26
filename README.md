@@ -25,8 +25,7 @@ In DL version, additional console output from checker is unnecessary; it can sti
 ```c++
 #include "testlib.h"
 
-int main(int argc, char * argv[])
-{
+int main(int argc, char * argv[]) {
     setName("compares two signed integers");
     registerTestlibCmd(argc, argv);
     int ja = ans.readInt();
@@ -53,15 +52,13 @@ pass a C string literal as a value of `-D` variable: `INFILE` (defaults to `"$pl
 
 using namespace std;
 
-int main(int argc, char* argv[])
-{
+int main(int argc, char* argv[]) {
     setName("Interactor A+B");
     registerInteraction(argc, argv);
 
     // reads number of queries from test (input) file
     int n = inf.readInt();
-    for (int i = 0; i < n; i++)
-    {
+    for (int i = 0; i < n; i++) {
         // reads query from test (input) file
         int a = inf.readInt();
         int b = inf.readInt();
