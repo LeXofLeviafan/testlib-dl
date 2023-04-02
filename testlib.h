@@ -25,7 +25,7 @@
  * Copyright (c) 2005-2021
  */
 
-#define VERSION "0.9.37_DL-SNAPSHOT"
+#define VERSION "0.9.37_IOI2022_DL-SNAPSHOT"
 
 /*
  * Alexey Gulenko
@@ -46,6 +46,68 @@
  * modified is included with the above copyright notice.
  *
  */
+
+/*
+ * Kian Mirjalali:
+ *
+ * Modified to be compatible with CMS & requirements for preparing IOI tasks
+ *
+ * * defined FOR_LINUX in order to force linux-based line endings in validators.
+ *
+ * * Changed the ordering of checker arguments
+ *    from <input-file> <output-file> <answer-file>
+ *    to <input-file> <answer-file> <output-file>
+ *
+ * * Added "Security Violation" as a new result type.
+ *
+ * * Changed checker quit behaviors to make it compliant with CMS.
+ *
+ * * The checker exit codes should always be 0 in CMS.
+ *
+ * * For partial scoring, forced quitp() functions to accept only scores in the range [0,1].
+ *   If the partial score is less than 1e-5, it becomes 1e-5, because 0 grades are considered wrong in CMS.
+ *   Grades in range [1e-5, 0.001) are printed exactly (to prevent rounding to zero).
+ *   Grades in [0.001, 1] are printed with 3 digits after decimal point.
+ *
+ * * Added the following utility functions/methods: 
+ *     void InStream::readSecret(string secret)
+ *     void InStream::readGraderResult()
+ *         +supporting conversion of graderResult to CMS result
+ *     void quitp(double), quitp(int)
+ *     void registerChecker(string probName, argc, argv)
+ *     void readBothSecrets(string secret)
+ *     void readBothGraderResults()
+ *     void quit(TResult)
+ *     bool compareTokens(string a, string b, char separator=' ')
+ *     void compareRemainingLines(int lineNo=1)
+ *     void skip_ok()
+ *
+ */
+
+/*
+ * Jonathan Irvin Gunawan:
+ *
+ * Further modified from changes by Kian Mirjalali for APIO 2021 and IOI 2022.
+ *
+ * * Print 4 digits after the decimal point for partial scoring.
+ *   This is to ensure that the grade multiplied by 100 still has at least 2
+ *   digits after the decimal point.
+ *
+ * * Rename verdict strings to match with CMS default verdict and the rules.
+ *   * "Correct" -> "Output is correct"
+ *   * "Wrong Answer" -> "Output isn't correct"
+ *   * "Partially Correct" -> "Output is partially correct"
+ *
+ * * Rename "Security Violation" to "Protocol Violation".
+ *   This change was recommended by ISC in IOI 2020.
+ *
+ * * Add an option to skip printing message when calling quit().
+ *   For some tasks (especially output-only), we might want to skip printing the
+ *   message to CMS since it might contain any characters that is submitted by
+ *   the contestant.
+ *
+ */
+
 
 /* NOTE: This file contains testlib library for C++.
  *
@@ -149,6 +211,8 @@ const char *latestFeatures[] = {
         "Added compatibility with EJUDGE (compile with EJUDGE directive)",
         "Added compatibility with Contester (compile with CONTESTER directive)"
 };
+
+#define FOR_LINUX
 
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_DEPRECATE
@@ -271,6 +335,10 @@ const char *latestFeatures[] = {
 #   define UNEXPECTED_EOF_EXIT_CODE 8
 #endif
 
+#ifndef SV_EXIT_CODE
+#   define SV_EXIT_CODE 20
+#endif
+
 #ifndef PC_BASE_EXIT_CODE
 #   ifdef TESTSYS
 #       define PC_BASE_EXIT_CODE 50
@@ -323,13 +391,21 @@ static const char
 static bool _dl_inited = false;
 static int _dl_max;
 static char* _dl_outfile;
+static char* _secret = NULL;
 
-static void _dl_init (const char* outfileName) {
+static void _dl_init (const char* outfileName, const char* secret = NULL) {
   size_t N = strlen(outfileName)+1;
   _dl_outfile = new char[N];
   strncpy(_dl_outfile, outfileName, N);
+  if (secret) {
+    N = strlen(secret)+1;
+    _secret = new char[N];
+    strncpy(_secret, secret, N);
+  }
   _dl_inited = true;
   FILE* F = fopen(_dl_outfile, "w");
+  if (secret)
+    fprintf(F, "%s\n", secret);
   fprintf(F, "%s\n%s", DL_FAILED, DL_TESTER_FAIL);
   fclose(F);
 }
@@ -338,6 +414,8 @@ NORETURN static void _dl_rageExit (const char* errMsg, ...) {
   if (!_dl_inited)
     exit(EXIT_FAILURE);
   FILE* F = fopen(_dl_outfile, "w");
+  if (_secret)
+    fprintf(F, "%s\n", _secret);
   va_list args;
   va_start(args, errMsg);
   fprintf(F, "%s\n", DL_FAILED);
@@ -358,6 +436,8 @@ NORETURN static void _dl_succeed (int points, const char* comment, ...) {
   if (!_dl_inited)
     exit(EXIT_FAILURE);
   FILE* F = fopen(_dl_outfile, "w");
+  if (_secret)
+    fprintf(F, "%s\n", _secret);
   va_list args;
   va_start(args, comment);
   fprintf(F, "%d\n", points);
@@ -371,6 +451,8 @@ NORETURN static void _dl_succeed (const char* comment, ...) {
   if (!_dl_inited)
     exit(EXIT_FAILURE);
   FILE* F = fopen(_dl_outfile, "w");
+  if (_secret)
+    fprintf(F, "%s\n", _secret);
   va_list args;
   va_start(args, comment);
   fprintf(F, "%d\n", _dl_max);
@@ -382,6 +464,21 @@ NORETURN static void _dl_succeed (const char* comment, ...) {
 
 NORETURN static void _dl_succeed () {
   _dl_succeed(DL_SUCCESS);
+}
+
+NORETURN static void printResult (const char* output, ...) {
+  if (!_dl_inited)
+    exit(EXIT_FAILURE);
+  FILE* F = fopen(_dl_outfile, "w");
+  if (_secret)
+    fprintf(F, "%s\n", _secret);
+  fprintf(F, "OK\n");
+  va_list args;
+  va_start(args, output);
+  fprintf(F, "%s", output, args);
+  va_end(args);
+  fclose(F);
+  exit(EXIT_SUCCESS);
 }
 
 static int _dl_getMaxPoints (char** argv) {
@@ -1526,6 +1623,7 @@ enum TResult {
     _dirt = 4,
     _points = 5,
     _unexpected_eof = 8,
+    _sv = 10,
     _partially = 16
 };
 
@@ -2214,6 +2312,9 @@ struct InStream {
 
     void xmlSafeWrite(std::FILE *file, const char *msg);
 
+    void readSecret(std::string secret);
+    void readGraderResult();
+
 private:
     InStream(const InStream &);
 
@@ -2582,6 +2683,8 @@ int resultExitCode(TResult r) {
 #else
         return PE_EXIT_CODE;
 #endif
+    if (r == _sv)
+        return SV_EXIT_CODE;
     if (r >= _partially)
         return PC_BASE_EXIT_CODE + (r - _partially);
     return FAIL_EXIT_CODE;
@@ -2766,6 +2869,11 @@ NORETURN void InStream::quit(TResult result, const char *msg) {
             break;
         case _fail:
             errorName = "FAIL ";
+            quitscrS(LightRed, errorName);
+            break;
+        case _sv:
+            errorName = "protocol violation ";
+            resStatus = "[SV]";
             quitscrS(LightRed, errorName);
             break;
         case _dirt:
@@ -4028,7 +4136,7 @@ NORETURN void quit(TResult result, const char *msg) {
 
 NORETURN void __testlib_quitp(double points, const char *message) {
     __testlib_points = points;
-    std::string stringPoints = format("%.3g", points);
+    std::string stringPoints = format("%.4g", points);
 
     std::string quitMessage;
     if (NULL == message || 0 == strlen(message))
@@ -4193,7 +4301,7 @@ void registerGen(int argc, char *argv[]) {
 #endif
 */
 
-void registerInteraction(int argc, char *argv[]) {
+void registerInteraction(int argc, char *argv[], const char* secret = NULL) {
     __testlib_ensuresPreconditions();
 
     testlibMode = _interactor;
@@ -4234,7 +4342,7 @@ void registerInteraction(int argc, char *argv[]) {
 
     _dl_max = 1;
     inf.init(/*argv[1]*/INFILE, _input);
-    _dl_init(OUTFILE);
+    _dl_init(OUTFILE, secret);
 
     if (strlen(LOGFILE) > 0) {
         tout.open(/*argv[2]*/LOGFILE, std::ios_base::out);
@@ -5188,3 +5296,129 @@ std::string opt(const std::string key) {
 }
 #endif
 #endif
+
+
+
+void registerChecker(std::string probName, int argc, char* argv[])
+{
+    setName("checker for problem %s", probName.c_str());
+    registerTestlibCmd(argc, argv);
+}
+
+
+
+const std::string _grader_OK = "OK";
+const std::string _grader_SV = "SV";
+const std::string _grader_WA = "WA";
+const std::string _grader_FAIL = "FAIL";
+const std::string _grader_ECHO = "0";
+
+
+void InStream::readSecret(std::string secret)
+{
+    if (readWord() != secret)
+        quitf(_sv, "secret mismatch");
+    eoln();
+}
+
+void readBothSecrets(std::string secret)
+{
+    ans.readSecret(secret);
+    ouf.readSecret(secret);
+}
+
+void InStream::readGraderResult()
+{
+    std::string result = readLine();
+    if (result == _grader_OK)
+        return;
+    if (result == _grader_SV)
+    {
+        if (eof())
+           quitf(_sv, "Security violation in grader");
+        std::string msg = readLine();
+        quitf(_wa, "Security violation in grader: %s", msg.c_str());
+    }
+    if (result == _grader_WA)
+    {
+        if (eof())
+            quitf(_wa, "WA in grader");
+        std::string msg = readLine();
+        quitf(_wa, "WA in grader: %s", msg.c_str());
+    }
+    if (result == _grader_FAIL)
+    {
+        if (eof())
+            quitf(_fail, "FAIL in grader");
+        std::string msg = readLine();
+        quitf(_fail, "FAIL in grader: %s", msg.c_str());
+    }
+    if (result != _grader_ECHO)
+        quitf(_fail, "Unknown grader result");
+    result = readLine();
+    if (TestlibFinalizeGuard::alive)
+        testlibFinalizeGuard.quitCount++;
+    _dl_rageExit(result.c_str());
+}
+
+void readBothGraderResults()
+{
+    ans.readGraderResult();
+    ouf.readGraderResult();
+}
+
+
+NORETURN void quit(TResult result)
+{
+    ouf.quit(result, (result != _ok ? "" : DL_SUCCESS));
+}
+
+/// Used in validators: skips the rest of input, assuming it to be correct
+NORETURN void skip_ok()
+{
+    if (testlibMode != _validator)
+        quitf(_fail, "skip_ok() only works in validators");
+    testlibFinalizeGuard.quitCount++;
+    exit(0);
+}
+
+/// 1 -> 1st, 2 -> 2nd, 3 -> 3rd, 4 -> 4th, ...
+std::string englishTh(int x)
+{
+    char c[100];
+    sprintf(c, "%d%s", x, englishEnding(x).c_str());
+    return c;
+}
+
+/// Compares the tokens of two lines
+void compareTokens(int lineNo, std::string a, std::string b, char separator=' ')
+{
+    std::vector<std::string> toka = tokenize(a, separator);
+    std::vector<std::string> tokb = tokenize(b, separator);
+    if (toka == tokb)
+        return;
+    std::string dif = format("%s lines differ - ", englishTh(lineNo).c_str());
+    if (toka.size() != tokb.size())
+        quitf(_wa, "%sexpected: %d tokens, found %d tokens", dif.c_str(), int(toka.size()), int(tokb.size()));
+    for (int i=0; i<int(toka.size()); i++)
+        if (toka[i] != tokb[i])
+            quitf(_wa, "%son the %s token, expected: '%s', found: '%s'", dif.c_str(), englishTh(i+1).c_str(), compress(toka[i]).c_str(), compress(tokb[i]).c_str());
+    quitf(_fail, "%sbut I don't know why!", dif.c_str());
+}
+
+/// Compares the tokens of the remaining lines
+NORETURN void compareRemainingLines(int lineNo=1)
+{
+    for (; !ans.eof(); lineNo++) 
+    {
+        std::string j = ans.readString();
+
+        if (j == "" && ans.eof())
+          break;
+        
+        std::string p = ouf.readString();
+
+        compareTokens(lineNo, j, p);
+    }
+    quit(_ok);
+}
