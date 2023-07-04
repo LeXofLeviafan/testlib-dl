@@ -61,6 +61,11 @@
  *   Note: filenames must be passed with double-quotes (") as they're used as string literals.
  *
  *   Additionally, you can define BY_HAND for debug output
+ *
+ *   When compiled with -DPLAYER_ADAPT, tout is a stringstream, and the following functions are added:
+ *     dl_playerDone() - use it to finish player execution (instead of `quit(_ok)`)
+ *     dl_playerCheck() - use in checker at the beginning, to preprocess player status (e.g. WA/PE)
+ *   With these, OUTFILE will contain either 0 and error message, or 1 and player output (for checker)
  */
 
 const char *latestFeatures[] = {
@@ -2414,7 +2419,11 @@ void disableFinalizeGuard() {
 
 /* Interactor streams.
  */
+# ifndef PLAYER_ADAPT
 std::fstream tout;
+# else
+std::stringstream tout;
+# endif
 
 /* implementation
  */
@@ -2837,8 +2846,10 @@ NORETURN void InStream::quit(TResult result, const char *msg) {
     inf.close();
     ouf.close();
     ans.close();
+# ifndef PLAYER_ADAPT
     if (tout.is_open())
         tout.close();
+# endif
 
     textColor(LightGray);
 
@@ -4144,6 +4155,26 @@ static void __testlib_ensuresPreconditions() {
         quit(_fail, "Function __testlib_isNaN is not working correctly: possible reason is '-ffast-math'");
 }
 
+# ifdef PLAYER_ADAPT
+// use instead of quit(_ok) to print out player log as status message
+NORETURN void dl_playerDone() {
+    quit(_ok, tout.str().c_str());
+}
+
+// invoke in the checker before reading output, to check player status
+void dl_playerCheck() {
+    std::string status = ouf.readLine();
+    if (status == "1")
+        return; // OK
+    if (status != "0")
+        quitf(_fail, "Unexpected player status: '%s'", status.c_str());
+    // workaround to avoid dealing with player status message prefix
+    if (TestlibFinalizeGuard::alive)
+        testlibFinalizeGuard.quitCount++;
+    _dl_rageExit("%s", ouf.readLine().c_str());
+}
+# endif
+
 /*
 void registerGen(int argc, char *argv[], int randomGeneratorVersion) {
     if (randomGeneratorVersion < 0 || randomGeneratorVersion > 1)
@@ -4236,11 +4267,13 @@ void registerInteraction(int argc, char *argv[]) {
     inf.init(/*argv[1]*/INFILE, _input);
     _dl_init(OUTFILE);
 
+# ifndef PLAYER_ADAPT
     if (strlen(LOGFILE) > 0) {
         tout.open(/*argv[2]*/LOGFILE, std::ios_base::out);
         if (tout.fail() || !tout.is_open())
             quit(_fail, std::string("Can not write to the test-output-file '") + /*argv[2]*/LOGFILE + std::string("'"));
     }
+# endif
 
     ouf.init(stdin, _output);
 
