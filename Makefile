@@ -1,10 +1,14 @@
 CHECKERS := yesno nyesno acmp dl-player
 PLAYERS  := interactor-a-plus-b
 
-test: $(CHECKERS) $(PLAYERS)
+test: checkers players
 
 clean:
 	-@rm -rvf out/
+
+checkers: $(CHECKERS)
+
+players: $(PLAYERS)
 
 $(CHECKERS): % : checkers/%.cpp
 	mkdir -p out

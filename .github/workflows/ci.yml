@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    paths-ignore:
+      - 'docs/**'
+      - 'LICENSE'
+      - 'read.me'
+      - 'README.md'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'LICENSE'
+      - 'read.me'
+      - 'README.md'
+
+env:
+  TEST_REF_FORBID_GEN_REFS: true
+
+jobs:
+  tests:
+    name: DL checker/player tests
+    runs-on: [ubuntu-18.04]
+    steps:
+      - uses: actions/checkout@v3
+      - name: Run checker tests
+        run:  make checkers
+      - name: Run player tests
+        run:  make players
