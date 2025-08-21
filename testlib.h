@@ -25,7 +25,7 @@
  * Copyright (c) 2005-2021
  */
 
-#define VERSION "0.9.37_IOI2021_DL-SNAPSHOT"
+#define VERSION "0.9.37_IOI2023_DL-SNAPSHOT"
 
 /*
  * Alexey Gulenko
@@ -210,6 +210,7 @@ const char *latestFeatures[] = {
 #undef random
 
 #include <functional>
+#include <cstdint>
 #include <cstdio>
 #include <cctype>
 #include <string>
